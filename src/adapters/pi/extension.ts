@@ -20,11 +20,11 @@ const short = (v: Value | undefined, n = 600) => {
 
 async function execute(pi: ExtensionAPI, ctx: ExtensionCommandContext, t: Template, state: RunState, id: string) {
   const stop = new AbortController();
-  const runStep = await createStepRunner(ctx.cwd, ctx.model, stop.signal, (line) => ctx.ui.setStatus("stepflow", line.trim()));
+  const runStep = await createStepRunner({ cwd: ctx.cwd, fallbackModel: ctx.model, signal: stop.signal, onProgress: (line) => ctx.ui.setStatus("stepflow", line.trim()) });
 
   const hooks: Hooks = {
     runStep,
-    runShell: ({ command }) => runShell(command, ctx.cwd),
+    runShell: ({ command, timeout }) => runShell(command, ctx.cwd, timeout),
 
     async askHuman({ step, shown }) {
       for (;;) {

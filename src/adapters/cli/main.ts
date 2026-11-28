@@ -10,7 +10,7 @@
  * At a human gate the run is saved, instructions are printed, and the process exits.
  */
 import { parseArgs } from "node:util";
-import { readFileSync, existsSync, renameSync, readdirSync } from "node:fs";
+import { readFileSync, existsSync, renameSync, readdirSync, mkdirSync, appendFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,13 +64,21 @@ async function makeHooks(id: string, dry: boolean): Promise<Hooks> {
     console.log(`\n[dry-run ${step.id}] model=${model ?? "default"}\n${prompt}`);
     return step.output ? JSON.stringify({ verdict: "pass", notes: "dry" }) : `(dry-run output of ${step.id})`;
   };
-  else runStep = await (await import("../pi/steps.ts")).createStepRunner(cwd, undefined, undefined, (line) => console.log(line));
+  else runStep = await (await import("../pi/steps.ts")).createStepRunner({
+    cwd, onProgress: (line) => console.log(line),
+    audit: (e) => {
+      const dir = join(runsDir(cwd), id);
+      mkdirSync(dir, { recursive: true });
+      appendFileSync(join(dir, "audit.jsonl"), JSON.stringify(e) + "\n");
+      if (e.blocked) console.log(`  ✋ blocked ${e.tool}: ${e.blocked}`);
+    },
+  });
 
   return {
     runStep,
     runShell: dry
       ? async ({ command }) => { console.log(`\n[dry-run shell] ${command}`); return { exitCode: 0, output: "" }; }
-      : async ({ command }) => runShell(command, cwd),
+      : async ({ command, timeout }) => runShell(command, cwd, timeout),
     async askHuman() { return { action: "pause" }; },
     onEvent: (e) => {
       if (e.type === "step:start") console.log(`▶ ${e.stepId}`);

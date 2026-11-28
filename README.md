@@ -115,3 +115,36 @@ skipped with a message instead of breaking the whole list. Run ids look like
 - A run created with `--dry-run` is marked as dry (`dry-` id prefix, `"dry": true` in its state). `resume` refuses to
   continue a dry run for real, and a real run with `--dry-run`, so placeholders never get approved as real work.
 - Agent steps print a heartbeat every 30 s (`… code_review still working (3:30, 12 tool calls, last: read config.py)`).
+
+## Guardrails
+
+Agent steps run as you, with `bash`, `read`, `edit` and `write`. stepflow adds layers of protection. They stop
+mistakes and prompt-injected behaviour; they are **not a security boundary** (pattern matching on shell commands
+can be bypassed). For a real wall, run stepflow in an OS sandbox (bubblewrap, a separate user, a container).
+
+Per step, in the template:
+
+    - id: review
+      tools: [read, bash]
+      writes: []                 # [] = read-only, ["src/**", "tests/**", "verify.sh"] = allowlist; omitted = anywhere in the project
+      timeout: 600               # seconds; default defaults.timeout, else 1800 (agent) / 900 (shell steps)
+      allow: [install]           # opt-in exceptions to the bash guard: install | git-write | net-write
+
+What is enforced:
+
+- **Tool policy (every tool call, before it runs).** `read`/`grep`/`find`/`ls` only inside the project (plus /usr, /lib, /opt, /tmp);
+  `write`/`edit` only inside the project and only on paths matching `writes`; `.git/` and `.stepflow/` are never writable.
+  Never accessible: `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/option-tools`, `~/.git-credentials`, `.env`, `*.env`, `*.pem`, ... .
+  Symlinks are resolved first.
+- **Bash guard.** Refuses `sudo`, `curl | sh`, uploads (`curl -d/-F/-X POST`, `nc`, `ssh`, `scp`), package installs, git history/remote
+  changes (`push`, `commit`, `reset`, `checkout`, `restore`, `stash`, ...), env dumping, broad `rm -rf`, redirects into `~` or system dirs,
+  and any mention of the protected locations above. `allow:` opens `install`, `git-write` or `net-write` for one step.
+- **Scrubbed environment.** Child processes of `bash` never see variables that look like credentials (`*TOKEN*`, `*SECRET*`, `*KEY*`, `OPENROUTER_*`, `TASTY_*`, `SSH_AUTH_SOCK`, ...).
+- **Changed-files check (after the step).** The project tree is hashed before and after; files changed outside `writes` fail the step
+  (this catches what the tool policy cannot see, e.g. `bash -c 'echo x > f'`). Changes to `.git/hooks`, `.git/config` always fail.
+  Git-ignored files are not covered; skipped when parallel steps overlap.
+- **Timeouts.** Agent steps are aborted, shell steps killed (process group, exit code 124).
+- **Audit log.** Every tool call, allowed or blocked, is appended to `.stepflow/runs/<runId>/audit.jsonl`; blocks are also printed.
+
+Known gaps: `verify.sh`-style scripts written by an agent run unsandboxed in the verify step (read them at the gate);
+the guard does not filter network access to the model provider; reads of anything inside the project (including git-ignored data) are allowed.

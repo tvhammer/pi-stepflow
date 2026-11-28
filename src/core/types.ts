@@ -18,11 +18,19 @@ export interface AgentStep extends Base, Branching {
   tools?: string[];
   /** Ask the step to return JSON with these fields; stored as an object in state. */
   output?: Record<string, string>;
+  /** Globs (relative to the project) this step may write to. Omitted = anywhere in the project except protected paths; [] = read-only. */
+  writes?: string[];
+  /** Seconds before the step is aborted (default: defaults.timeout, else 1800). */
+  timeout?: number;
+  /** Opt-in exceptions to the bash guard: install | git-write | net-write. */
+  allow?: string[];
 }
 
 /** Runs a shell command. Output is { exitCode, output }. Good for tests/builds. */
 export interface ShellStep extends Base, Branching {
   run: string;
+  /** Seconds before the command is killed (exit code 124). Default: defaults.timeout, else 900. */
+  timeout?: number;
 }
 
 export interface GateStep extends Base {
@@ -56,7 +64,7 @@ export interface Template {
   description?: string;
   /** Named parameters, usable as {{NAME}} in prompts and commands. */
   params?: Record<string, ParamDef>;
-  defaults?: { model?: string; tools?: string[] };
+  defaults?: { model?: string; tools?: string[]; timeout?: number };
   steps: Step[];
 }
 
@@ -89,8 +97,8 @@ export interface RunState {
 }
 
 export interface Hooks {
-  runStep(req: { step: AgentStep; prompt: string; model?: string; tools?: string[] }): Promise<Value>;
-  runShell?(req: { step: ShellStep; command: string }): Promise<{ exitCode: number; output: string }>;
+  runStep(req: { step: AgentStep; prompt: string; model?: string; tools?: string[]; writes?: string[]; timeout?: number; allow?: string[] }): Promise<Value>;
+  runShell?(req: { step: ShellStep; command: string; timeout?: number }): Promise<{ exitCode: number; output: string }>;
   askHuman(req: { step: GateStep; shown?: Value; state: RunState }): Promise<GateDecision>;
   onEvent?(e: { type: string; stepId?: string; detail?: string }): void;
   /** A step produced an output (iteration is 1-based). */

@@ -1,5 +1,6 @@
 import { parse } from "yaml";
 import type { Template, Step } from "./types.ts";
+import { CAPABILITIES } from "./policy.ts";
 
 export function parseTemplate(text: string): Template {
   const t = parse(text) as Template;
@@ -25,6 +26,15 @@ export function validate(t: Template): void {
   if (!t || typeof t !== "object") err("not an object");
   if (!t.name) err("missing name");
   if (!Array.isArray(t.steps) || !t.steps.length) err("steps must be a non-empty list");
+  const checkLimits = (id: string, s: any) => {
+    if (s.timeout !== undefined && !(typeof s.timeout === "number" && s.timeout > 0)) err(`'${id}': timeout must be a positive number of seconds`);
+    if (s.writes !== undefined && !(Array.isArray(s.writes) && s.writes.every((w: unknown) => typeof w === "string" && w))) err(`'${id}': writes must be a list of glob strings`);
+    if (s.allow !== undefined) {
+      if (!Array.isArray(s.allow)) err(`'${id}': allow must be a list`);
+      for (const a of s.allow) if (!(CAPABILITIES as readonly string[]).includes(a)) err(`'${id}': unknown allow '${a}' (known: ${CAPABILITIES.join(", ")})`);
+    }
+  };
+  if (t.defaults?.timeout !== undefined) checkLimits("defaults", { timeout: t.defaults.timeout });
   const ids = new Set<string>();
   const add = (id: unknown) => {
     if (typeof id !== "string" || !id) err("every step needs an id");
@@ -35,8 +45,9 @@ export function validate(t: Template): void {
     add(s.id);
     if ("parallel" in s) {
       if (!Array.isArray(s.parallel) || !s.parallel.length) err(`'${s.id}': parallel needs steps`);
-      for (const p of s.parallel) { add(p.id); if (!p.prompt) err(`'${p.id}': missing prompt`); }
+      for (const p of s.parallel) { add(p.id); if (!p.prompt) err(`'${p.id}': missing prompt`); checkLimits(p.id, p); }
     } else if (!("gate" in s) && !("run" in s) && !(s as any).prompt) err(`'${s.id}': needs prompt, run, gate or parallel`);
+    checkLimits(s.id, s);
   }
   for (const s of t.steps as any[]) {
     for (const ref of [s.on?.goto, s.reviseTo, s.show, ...(s.reviseOptions ?? [])]) {

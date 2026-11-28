@@ -1,6 +1,9 @@
 import type { Template, RunState, Hooks, Step, AgentStep, Value, GateDecision } from "./types.ts";
 import { resolveParams } from "./template.ts";
 
+export const DEFAULT_AGENT_TIMEOUT_S = 1800;
+export const DEFAULT_SHELL_TIMEOUT_S = 900;
+
 export function newState(t: Template, input: string, params: Record<string, string> = {}): RunState {
   return {
     template: t.id ?? t.name, input, params: resolveParams(t, params), cursor: 0,
@@ -69,7 +72,10 @@ export async function runWorkflow(t: Template, state: RunState, hooks: Hooks): P
     emit("step:start", step.id);
     let prompt = render(step.prompt, state);
     if (step.output) prompt += outputInstruction(step.output);
-    let out = await hooks.runStep({ step, prompt, model: step.model ?? t.defaults?.model, tools: step.tools ?? t.defaults?.tools });
+    let out = await hooks.runStep({
+      step, prompt, model: step.model ?? t.defaults?.model, tools: step.tools ?? t.defaults?.tools,
+      writes: step.writes, allow: step.allow, timeout: step.timeout ?? t.defaults?.timeout ?? DEFAULT_AGENT_TIMEOUT_S,
+    });
     if (step.output && typeof out === "string") out = parseJsonOutput(out);
     emit("step:done", step.id);
     return out;
@@ -108,7 +114,7 @@ export async function runWorkflow(t: Template, state: RunState, hooks: Hooks): P
       if ("run" in step) {
         if (!hooks.runShell) throw new Error(`Step '${step.id}' needs a shell runner`);
         emit("step:start", step.id);
-        await record(step.id, await hooks.runShell({ step, command: render(step.run, state) }));
+        await record(step.id, await hooks.runShell({ step, command: render(step.run, state), timeout: step.timeout ?? t.defaults?.timeout ?? DEFAULT_SHELL_TIMEOUT_S }));
         emit("step:done", step.id);
       } else await record(step.id, await exec(step));
       state.cursor++;
