@@ -1,4 +1,4 @@
-# stepflow
+# pi-stepflow
 
 Small interactive workflow runner: sequential steps, human gates, bounded
 loop-backs, `when` conditions, `parallel` blocks, shell steps, per-step models,
@@ -9,10 +9,14 @@ template parameters.
 - `src/adapters/pi` – pi extension (`/workflow`); each step = own in-memory pi session
 - `examples/` – example workflows (YAML), usable right away
 
+The package is called `pi-stepflow` (to tell it apart from other "stepflow" projects); the command it installs is `stepflow`,
+and the run folder (`.stepflow/`) and `STEPFLOW_TEMPLATES` keep their names.
+
 ## Setup
 
     npm install
-    npm link @earendil-works/pi-coding-agent   # CLI/extension use the globally installed pi
+    npm link                                   # installs the `stepflow` command
+    npm link @earendil-works/pi-coding-agent   # use the globally installed pi (run AFTER `npm link`)
     npm test
 
 ## Before the first run: models
@@ -24,7 +28,7 @@ models before starting and tells you which ones are unavailable.
 
 ## CLI
 
-    alias stepflow='node ~/stepflow/src/adapters/cli/main.ts'
+    # after `npm link` (see Setup) the command is simply `stepflow`
 
     stepflow list
     stepflow run dev-flow -p APP_NAME=todo -i "a small todo CLI"      # add --dry-run to just print prompts
