@@ -114,7 +114,7 @@ export async function runWorkflow(t: Template, state: RunState, hooks: Hooks): P
       if ("run" in step) {
         if (!hooks.runShell) throw new Error(`Step '${step.id}' needs a shell runner`);
         emit("step:start", step.id);
-        await record(step.id, await hooks.runShell({ step, command: render(step.run, state), timeout: step.timeout ?? t.defaults?.timeout ?? DEFAULT_SHELL_TIMEOUT_S }));
+        await record(step.id, await hooks.runShell({ step, command: render(step.run, state), timeout: step.timeout ?? t.defaults?.timeout ?? DEFAULT_SHELL_TIMEOUT_S, sandbox: step.sandbox, allow: step.allow }));
         emit("step:done", step.id);
       } else await record(step.id, await exec(step));
       state.cursor++;

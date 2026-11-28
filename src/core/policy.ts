@@ -9,7 +9,7 @@ import { realpathSync, existsSync } from "node:fs";
 import { dirname, join, relative, resolve, sep, basename, isAbsolute } from "node:path";
 
 /** Named exceptions a step can opt into with `allow: [...]`. */
-export const CAPABILITIES = ["install", "git-write", "net-write"] as const;
+export const CAPABILITIES = ["install", "git-write", "net-write", "net"] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 export interface Policy {
@@ -19,10 +19,12 @@ export interface Policy {
   /** Globs (relative to cwd) the step may write to. undefined = anywhere in the project (minus protected paths). [] = read-only. */
   writes?: string[];
   allow: Capability[];
+  /** Extra read-only roots for the read/grep/find/ls tools (default: /usr /lib /lib64 /opt /tmp). */
+  readRoots?: string[];
 }
 
-export function makePolicy(cwd: string, home: string, writes?: string[], allow: string[] = []): Policy {
-  return { cwd: realpathSync(cwd), home, writes, allow: allow as Capability[] };
+export function makePolicy(cwd: string, home: string, writes?: string[], allow: string[] = [], readRoots?: string[]): Policy {
+  return { cwd: realpathSync(cwd), home, writes, allow: allow as Capability[], readRoots };
 }
 
 // ---- globs --------------------------------------------------------------
@@ -85,6 +87,8 @@ export function sensitivePaths(home: string): string[] {
   ].map((p) => join(home, p));
 }
 
+export function isSecretName(name: string): boolean { return SENSITIVE_NAME.some((re) => re.test(name)); }
+
 const SENSITIVE_NAME = [/^\.env$/, /^\.env\.(?!example$|sample$|template$).+/, /\.env$/, /^id_(rsa|dsa|ecdsa|ed25519)/, /\.pem$/, /\.p12$/, /\.pfx$/];
 const PROTECTED_WRITE = [".git/**", ".stepflow/**"];
 const READ_EXTRA_ROOTS = ["/usr", "/lib", "/lib64", "/opt", "/tmp"];
@@ -104,7 +108,7 @@ export function checkPath(policy: Policy, kind: "read" | "write", raw: string | 
   if (s) return s;
   const inProject = isInside(real, policy.cwd);
   if (kind === "read") {
-    if (inProject || READ_EXTRA_ROOTS.some((r) => isInside(real, r))) return undefined;
+    if (inProject || (policy.readRoots ?? READ_EXTRA_ROOTS).some((r) => isInside(real, r))) return undefined;
     return `reading outside the project (${policy.cwd}) is not allowed`;
   }
   if (!inProject) return `writing outside the project (${policy.cwd}) is not allowed`;

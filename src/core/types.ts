@@ -31,6 +31,9 @@ export interface ShellStep extends Base, Branching {
   run: string;
   /** Seconds before the command is killed (exit code 124). Default: defaults.timeout, else 900. */
   timeout?: number;
+  /** Run inside the bwrap sandbox (project writable, no home, no network unless allow: [net]). */
+  sandbox?: boolean;
+  allow?: string[];
 }
 
 export interface GateStep extends Base {
@@ -98,7 +101,7 @@ export interface RunState {
 
 export interface Hooks {
   runStep(req: { step: AgentStep; prompt: string; model?: string; tools?: string[]; writes?: string[]; timeout?: number; allow?: string[] }): Promise<Value>;
-  runShell?(req: { step: ShellStep; command: string; timeout?: number }): Promise<{ exitCode: number; output: string }>;
+  runShell?(req: { step: ShellStep; command: string; timeout?: number; sandbox?: boolean; allow?: string[] }): Promise<{ exitCode: number; output: string }>;
   askHuman(req: { step: GateStep; shown?: Value; state: RunState }): Promise<GateDecision>;
   onEvent?(e: { type: string; stepId?: string; detail?: string }): void;
   /** A step produced an output (iteration is 1-based). */

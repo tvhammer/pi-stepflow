@@ -28,6 +28,7 @@ export function validate(t: Template): void {
   if (!Array.isArray(t.steps) || !t.steps.length) err("steps must be a non-empty list");
   const checkLimits = (id: string, s: any) => {
     if (s.timeout !== undefined && !(typeof s.timeout === "number" && s.timeout > 0)) err(`'${id}': timeout must be a positive number of seconds`);
+    if (s.sandbox !== undefined && typeof s.sandbox !== "boolean") err(`'${id}': sandbox must be true or false`);
     if (s.writes !== undefined && !(Array.isArray(s.writes) && s.writes.every((w: unknown) => typeof w === "string" && w))) err(`'${id}': writes must be a list of glob strings`);
     if (s.allow !== undefined) {
       if (!Array.isArray(s.allow)) err(`'${id}': allow must be a list`);

@@ -5,9 +5,10 @@
  */
 import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
+import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { createStepRunner } from "./steps.ts";
-import { runWorkflow, newState, loadTemplates, findTemplate, templateDirs, listRuns, saveRun, writeArtifact, runShell } from "../../index.ts";
+import { runWorkflow, newState, loadTemplates, findTemplate, templateDirs, listRuns, saveRun, writeArtifact, runShell, makeSandboxer } from "../../index.ts";
 import type { Hooks, Template, RunState, Value } from "../../index.ts";
 
 const BUILTIN_TEMPLATES = join(dirname(fileURLToPath(import.meta.url)), "../../../examples");
@@ -24,7 +25,11 @@ async function execute(pi: ExtensionAPI, ctx: ExtensionCommandContext, t: Templa
 
   const hooks: Hooks = {
     runStep,
-    runShell: ({ command, timeout }) => runShell(command, ctx.cwd, timeout),
+    runShell: ({ command, timeout, sandbox, allow }) => {
+      const sb = sandbox ? makeSandboxer(ctx.cwd, homedir()) : undefined;
+      const net = !!allow?.some((a) => a === "net" || a === "install" || a === "net-write");
+      return runShell(sb?.enabled ? sb.wrap(command, { net }) : command, ctx.cwd, timeout);
+    },
 
     async askHuman({ step, shown }) {
       for (;;) {

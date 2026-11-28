@@ -146,5 +146,23 @@ What is enforced:
 - **Timeouts.** Agent steps are aborted, shell steps killed (process group, exit code 124).
 - **Audit log.** Every tool call, allowed or blocked, is appended to `.stepflow/runs/<runId>/audit.jsonl`; blocks are also printed.
 
-Known gaps: `verify.sh`-style scripts written by an agent run unsandboxed in the verify step (read them at the gate);
-the guard does not filter network access to the model provider; reads of anything inside the project (including git-ignored data) are allowed.
+### Sandbox (bubblewrap)
+
+If `bwrap` is installed (and unprivileged user namespaces are allowed), the **bash tool of every agent step** runs inside it:
+
+- the whole system is mounted read-only, **`$HOME` is replaced by an empty tmpfs** (no `~/.ssh`, `~/.config`, `~/.pi`, ...), `/tmp` is private,
+  `/run/user`, the docker socket and other runtime sockets are hidden;
+- the project directory is writable, or **read-only for `writes: []` steps**; `.git` is read-only, `.stepflow` is hidden,
+  `.env`/`*.env` files in the project are masked with `/dev/null`;
+- **no network** unless the step has `allow: [net]` (or `install` / `net-write`);
+- own PID/IPC/UTS namespaces, all capabilities dropped, dies with the parent; `PATH` loses the entries under `$HOME`
+  (make toolchains visible read-only with `STEPFLOW_SANDBOX_RO=~/.local/bin:~/.cargo/bin`).
+
+Shell steps can opt in: `- { id: verify, run: "sh ./verify.sh", sandbox: true }` (same rules; `allow: [net]` for network).
+
+Mode: `--sandbox auto|off|require` or `STEPFLOW_SANDBOX` (default `auto`: use it if available, otherwise print a warning and run
+without isolation; `require` refuses to run without it). The pi built-in file tools (`read`/`write`/`edit`) run in the pi process, not in the sandbox;
+they are covered by the tool policy above. Install: `sudo apt install bubblewrap`.
+
+Known gaps: the file tools and the pi process itself are not sandboxed (and have network access to the model provider);
+reads of anything inside the project (including git-ignored data) are allowed; `sandbox: true` is opt-in for shell steps.

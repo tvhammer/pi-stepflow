@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import type { Hooks } from "../../index.ts";
 import { heartbeatLine, summarizeTool } from "../../core/progress.ts";
 import { makePolicy } from "../../core/policy.ts";
+import { makeSandboxer, sandboxModeFromEnv, type SandboxMode } from "../../core/sandbox.ts";
 import { takeSnapshot, diffSnapshots, writeViolations } from "../../core/snapshot.ts";
 import { guardExtension, type AuditEntry } from "./guard.ts";
 
@@ -21,6 +22,8 @@ export interface StepRunnerOptions {
   audit?: (e: AuditEntry) => void;
   /** Disable the guard (policy extension + write check). Only for tests/debugging. */
   unguarded?: boolean;
+  /** bwrap sandbox for the bash tool: auto (use if available), off, require (fail if unavailable). Default: $STEPFLOW_SANDBOX or auto. */
+  sandbox?: SandboxMode;
 }
 
 let activeSteps = 0;
@@ -28,6 +31,9 @@ let activeSteps = 0;
 export async function createStepRunner(o: StepRunnerOptions): Promise<Hooks["runStep"]> {
   const modelRuntime = await ModelRuntime.create();
   const heartbeatMs = o.heartbeatMs ?? 30_000;
+  const sandbox = makeSandboxer(o.cwd, homedir(), o.sandbox ?? sandboxModeFromEnv());
+  if (sandbox.warning) o.onProgress?.(`  ! ${sandbox.warning}`);
+  else if (sandbox.enabled) o.onProgress?.("  sandbox: bwrap (bash runs with a read-only system, no home directory, private /tmp)");
   return async ({ step, prompt, model, tools, writes, timeout, allow }) => {
     let m = o.fallbackModel;
     if (model) {
@@ -35,10 +41,11 @@ export async function createStepRunner(o: StepRunnerOptions): Promise<Hooks["run
       m = modelRuntime.getModel(provider, rest.join("/"));
       if (!m) throw new Error(`Model not found: ${model} (step '${step.id}')`);
     }
-    const policy = makePolicy(o.cwd, homedir(), writes, allow);
+    const net = !!allow?.some((a) => a === "net" || a === "install" || a === "net-write");
+    const policy = makePolicy(o.cwd, homedir(), writes, allow, sandbox.enabled ? ["/usr", "/lib", "/lib64", "/opt"] : undefined);
     const resourceLoader = new DefaultResourceLoader({
       cwd: o.cwd, agentDir: getAgentDir(),
-      extensionFactories: o.unguarded ? [] : [guardExtension(policy, step.id, o.audit)],
+      extensionFactories: o.unguarded ? [] : [guardExtension(policy, step.id, o.audit, { sandbox, net, readOnlyProject: writes !== undefined && writes.length === 0 })],
     });
     await resourceLoader.reload();
     const { session } = await createAgentSession({

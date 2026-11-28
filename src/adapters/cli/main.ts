@@ -12,11 +12,12 @@
 import { parseArgs } from "node:util";
 import { readFileSync, existsSync, renameSync, readdirSync, mkdirSync, appendFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   runWorkflow, newState, dryRunProblem, loadTemplates, findTemplate, templateDirs, listRuns, loadRun, saveRun, writeArtifact, runShell,
-  runsDir,
+  runsDir, makeSandboxer,
 } from "../../index.ts";
 import type { Hooks, Template, RunState, GateDecision } from "../../index.ts";
 
@@ -30,6 +31,7 @@ const { values: o, positionals: pos } = parseArgs({
     cwd: { type: "string" },
     templates: { type: "string", short: "t", multiple: true },
     "dry-run": { type: "boolean" },
+    sandbox: { type: "string" },
     approve: { type: "boolean" },
     revise: { type: "string" },
     to: { type: "string" },
@@ -37,6 +39,7 @@ const { values: o, positionals: pos } = parseArgs({
     help: { type: "boolean", short: "h" },
   },
 });
+if (o.sandbox) process.env.STEPFLOW_SANDBOX = o.sandbox;
 const cwd = resolve(o.cwd ?? process.cwd());
 const [cmd, arg] = pos;
 const die = (m: string): never => { console.error(m); process.exit(1); };
@@ -45,7 +48,7 @@ const templates = () => loadTemplates(templateDirs(cwd, BUILTIN, o.templates));
 function usage() {
   console.log(`Usage:
   stepflow list
-  stepflow run <template> [-p NAME=value]... [--input text | --input-file file] [--dry-run] [--cwd dir] [-t templatesDir]...
+  stepflow run <template> [-p NAME=value]... [--input text | --input-file file] [--dry-run] [--cwd dir] [-t templatesDir]... [--sandbox auto|off|require]
   stepflow resume <runId> [--approve | --revise "feedback" | --abort]
   stepflow resume <runId> --revise "feedback" --to <step>   (send back to another allowed step)
   stepflow resume <runId>                                    (uses decision.json written by "stepflow chat")
@@ -56,6 +59,13 @@ function usage() {
 function describe(t: Template) {
   const ps = Object.entries(t.params ?? {}).map(([k, d]) => `      ${k}${d.default ? `=${d.default}` : ""}${d.required === false || d.default ? "" : " (required)"} ${d.description ?? ""}`);
   return `  ${t.id ?? t.name} – ${t.description ?? ""}${ps.length ? "\n" + ps.join("\n") : ""}`;
+}
+
+function shellCommand(command: string, sandbox: boolean | undefined, allow: string[] | undefined): string {
+  if (!sandbox) return command;
+  const sb = makeSandboxer(cwd, homedir());   // throws with STEPFLOW_SANDBOX=require when bwrap is unavailable
+  if (sb.warning) console.log(`  ! ${sb.warning}`);
+  return sb.enabled ? sb.wrap(command, { net: !!allow?.some((a) => a === "net" || a === "install" || a === "net-write") }) : command;
 }
 
 async function makeHooks(id: string, dry: boolean): Promise<Hooks> {
@@ -78,7 +88,7 @@ async function makeHooks(id: string, dry: boolean): Promise<Hooks> {
     runStep,
     runShell: dry
       ? async ({ command }) => { console.log(`\n[dry-run shell] ${command}`); return { exitCode: 0, output: "" }; }
-      : async ({ command, timeout }) => runShell(command, cwd, timeout),
+      : async ({ command, timeout, sandbox, allow }) => runShell(shellCommand(command, sandbox, allow), cwd, timeout),
     async askHuman() { return { action: "pause" }; },
     onEvent: (e) => {
       if (e.type === "step:start") console.log(`▶ ${e.stepId}`);

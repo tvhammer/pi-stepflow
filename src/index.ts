@@ -6,3 +6,4 @@ export * from "./core/progress.ts";
 export { runShell } from "./core/shell.ts";
 export * from "./core/policy.ts";
 export * from "./core/snapshot.ts";
+export * from "./core/sandbox.ts";
